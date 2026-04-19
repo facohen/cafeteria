@@ -123,9 +123,14 @@ Al procesar el mes nuevo, para cada agrupación de cada sección:
 - Sumar sus valores acumulados
 
 **Nodos huérfanos** (presentes en el Excel pero no cubiertos por ninguna agrupación):
-- Imprimir `?? Sección X — nodo huérfano: "Nombre del nodo" (valor acumulado = N). ¿A qué agrupación pertenece? [Opciones: A, B, Otros, omitir]`
-- Esperar respuesta por stdin
-- Al recibirla, actualizar `agrupaciones.json` para que el próximo mes no pregunte
+
+El flujo se separa en dos capas para que la lógica sea testeable sin stdin:
+
+- `detectar_huerfanos(arbol, config) -> list[Huerfano]` — función pura, sin I/O
+- `resolver_huerfano(huerfano, opciones) -> Decision` — toma la decisión (por stdin o por mock en tests)
+- `aplicar_decisiones(valores, decisiones)` — aplica el mapeo y muta `valores`
+
+En ejecución real, `resolver_huerfano` imprime `?? Sección X — nodo huérfano: "Nombre del nodo" (valor acumulado = N). ¿A qué agrupación pertenece? [A, B, Otros, omitir]` y lee stdin. Las decisiones se registran en `run.json` y, si no son "omitir", se persisten en `agrupaciones.json` para que el próximo mes no pregunte.
 
 **Agrupaciones vacías** (la agrupación del mes anterior no tiene ningún nodo en el mes nuevo):
 - Imprimir `?? Sección X — agrupación "Y" sin datos este mes. ¿Mantener con 0 o eliminar?`

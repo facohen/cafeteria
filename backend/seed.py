@@ -32,8 +32,9 @@ def seed_db():
             db.flush()
             cats[cat.name] = cat.id
         for p in PRODUCTS:
-            cat_name = p.pop("category")
-            product = Product(**p, category_id=cats.get(cat_name))
+            cat_name = p.get("category")
+            product_data = {k: v for k, v in p.items() if k != "category"}
+            product = Product(**product_data, category_id=cats.get(cat_name))
             db.add(product)
         db.commit()
     finally:

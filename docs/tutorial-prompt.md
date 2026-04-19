@@ -1,63 +1,49 @@
-# CafeCito ☕ — Product Requirements Document
+# CafeCito — Prompt de Construcción
 
-> App de gestión de cafetería para demostración en vivo. Fullstack, datos reales, interfaz en español.
-
----
-
-## Contexto
-
-CafeCito es el sistema interno de una cafetería artesanal. El equipo necesita gestionar su catálogo de productos y categorías desde una interfaz simple, moderna y en español. La app tiene que verse bien desde el primer arranque, con datos reales precargados.
+Construí una app web de gestión de cafetería llamada **CafeCito**. Es un MVP interno para que el equipo de una cafetería artesanal gestione su catálogo de productos y categorías desde el navegador.
 
 ---
 
-## Problema que resuelve
+## Producto
 
-Sin esta app, el equipo gestiona el menú en papel o planillas. CafeCito centraliza el catálogo, permite actualizar precios y disponibilidad al instante, y organiza los productos por categoría.
-
----
-
-## Usuarios
-
-- **Encargado de cafetería:** crea y edita productos, cambia disponibilidad, gestiona categorías
-- No hay roles ni autenticación — es una app interna de uso único
+CafeCito reemplaza las planillas y el papel. Permite ver el menú completo, actualizar precios, marcar productos como no disponibles y organizar todo por categorías. Tiene que verse bien desde el primer arranque, sin configuración manual.
 
 ---
 
-## Funcionalidades requeridas
+## Funcionalidades
 
-### Productos
-- Ver todos los productos en una grilla de cards
+**Productos**
+- Grilla de cards con todos los productos
 - Filtrar por categoría
-- Crear nuevo producto
-- Editar producto existente (nombre, precio, descripción, categoría, disponibilidad)
-- Eliminar producto
-- Ver claramente si un producto está disponible o no
+- Crear, editar y eliminar productos
+- Cada producto tiene: nombre, precio, descripción, categoría y estado de disponibilidad
+- Los productos no disponibles se ven visualmente diferenciados
+
+**Categorías**
+- Lista de categorías con color identificador
+- Crear, editar y eliminar categorías
+- Cada categoría tiene: nombre, descripción y color
+
+**General**
+- La app arranca con datos precargados — nunca debe verse vacía
+- Interfaz completamente en español
+- El nombre **CafeCito** visible en todo momento en la navegación
+
+---
+
+## Datos iniciales
 
 ### Categorías
-- Ver lista de categorías con su color identificador
-- Crear, editar y eliminar categorías
-- Cada categoría tiene nombre, descripción y color
-
-### General
-- Datos precargados al iniciar (no debe verse vacía en la demo)
-- Interfaz 100% en español
-- Nombre de la app: **CafeCito** visible en todo momento
-
----
-
-## Datos del negocio
-
-### Categorías iniciales
 
 | Nombre | Descripción | Color |
 |--------|-------------|-------|
-| Espresso | Cafés base espresso tradicionales | marrón |
-| Frappés | Bebidas heladas y cremosas | azul |
-| Pasteles | Repostería artesanal y dulces | lila |
-| Snacks | Comida ligera y sandwiches | arena |
-| Especiales | Bebidas únicas de temporada | verde |
+| Espresso | Cafés base espresso tradicionales | `#6B3D20` |
+| Frappés | Bebidas heladas y cremosas | `#5B8BD0` |
+| Pasteles | Repostería artesanal y dulces | `#9B7EC8` |
+| Snacks | Comida ligera y sandwiches | `#C8A96A` |
+| Especiales | Bebidas únicas de temporada | `#4A8C5C` |
 
-### Productos iniciales
+### Productos
 
 | Nombre | Precio | Categoría | Disponible |
 |--------|--------|-----------|-----------|
@@ -72,33 +58,30 @@ Sin esta app, el equipo gestiona el menú en papel o planillas. CafeCito central
 
 ---
 
-## Diseño y experiencia
+## Diseño
 
-- Estética de cafetería moderna: colores marrones, beige y dorado
-- Sidebar de navegación fijo con el logo de la app
-- Cards de productos elegantes con badge de categoría y estado de disponibilidad
-- Formularios en un panel lateral deslizante (no interrumpe la vista del catálogo)
-- Sin modales centrados, sin popups
+- Estética de cafetería moderna: marrones, beige y dorado
+- Sidebar fijo con navegación y nombre de la app
+- Cards de productos con badge de categoría y dot de disponibilidad (verde/rojo)
+- Formularios en panel lateral deslizante — no interrumpe la vista del catálogo
+- Sin modales centrados
 
 ---
 
-## Safeguards para la implementación
+## Restricciones
 
-- **Base de datos:** solo SQLite — no proponer ni usar Postgres, MySQL u otra
-- **Idioma:** toda la UI en español — ningún texto visible en inglés
-- **Sin autenticación:** no agregar login, roles ni guards
-- **Sin paginación:** los 8 productos entran en pantalla
-- **Sin órdenes ni pedidos:** el alcance es solo el catálogo
-- **TailwindCSS v4:** la configuración de PostCSS y el import de CSS son distintos a v3 — confirmar versión antes de escribir config
-- **Seed automático:** la app nunca debe verse vacía al iniciar por primera vez
-- **Stack a decidir en brainstorming:** el instructor elige Python/Node, DB y librerías con el grupo en el momento
+- Base de datos: **solo SQLite** — sin Postgres, sin MySQL, sin nada externo
+- UI: **todo en español** — ningún texto visible en inglés
+- Sin login ni autenticación
+- Sin paginación — los 8 productos caben en pantalla
+- Sin gestión de pedidos ni órdenes — solo catálogo
+- El stack y la arquitectura se definen en brainstorming antes de construir
 
 ---
 
 ## Fuera de alcance
 
-- Autenticación y roles
-- Gestión de pedidos u órdenes
-- Carga de imágenes
-- Reportes o analytics
-- Multi-idioma
+- Autenticación
+- Pedidos u órdenes
+- Imágenes de productos
+- Reportes

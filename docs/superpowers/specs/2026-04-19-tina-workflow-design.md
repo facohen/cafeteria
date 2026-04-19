@@ -205,7 +205,15 @@ Antes de guardar el Word, corre una batería completa de verificaciones numéric
 
 **Checks por Excel individual:**
 - **Total declarado vs suma de nodos**: el valor "Total de interacciones" al pie del Excel debe igualar la suma de `valor_propio` de todos los nodos (incluidos disparadores). Reportar diferencia si existe.
-- **Check de sanidad post-parseo**: si la diferencia supera la tolerancia (±1), es señal fuerte de indentación mal detectada (merged cells, columnas vacías intermedias). Abortar con mensaje que indique archivo, total declarado, suma calculada y diferencia — no seguir con datos dudosos.
+- **Check de sanidad post-parseo (hard gate)**: si `abs(total_declarado − suma_valores_propios) > 1`, preguntar al usuario si abortar la corrida completa u omitir solo ese Excel (permite salvar el resto del informe cuando una sección vino rota). Mensaje:
+  ```
+  ?? ERROR SANIDAD: "<archivo>"
+  Total declarado: <N>
+  Suma calculada: <M>
+  Diferencia: <N-M>
+  Posible causa: columnas vacías intermedias o merged cells.
+  ¿Abortar corrida o omitir este Excel? [abortar/omitir]
+  ```
 - **Suma canales = total**: en Excels con desglose WhatsApp + Webchat, para cada fila `valor_propio ≈ whatsapp + webchat` (tolerancia ±1 por redondeo).
 - **Valores negativos o no numéricos**: reportar filas con `None`, `"N/A"` o valores < 0.
 - **Duplicados de nombre a la misma profundidad bajo mismo padre**: reportar (indica problema de parseo de indentación).
@@ -257,8 +265,13 @@ Output: `~/Documents/tina/<mes nuevo>/TINA_Informe_Metricas_<Mes>_<Año>.docx`
 2. **`narrativas.json`** — auditoría de narrativas generadas por el chat:
    ```json
    {
+     "_meta": {
+       "timestamp": "2026-05-02T14:32:11",
+       "script_version": "1.0.0"
+     },
      "Educación": {
        "tabla": [{"nombre": "Becas/programas", "anterior": 98244, "nuevo": 298245, "variacion": 203.6}, ...],
+       "driver_principal": "Becas/programas (+203,6%)",
        "parrafo_anterior": "Educación creció un +150,3% ...",
        "parrafo_nuevo": "Educación volvió a expandirse ..."
      },
@@ -266,20 +279,40 @@ Output: `~/Documents/tina/<mes nuevo>/TINA_Informe_Metricas_<Mes>_<Año>.docx`
    }
    ```
 
+   `driver_principal` se infiere automáticamente como el ítem con mayor variación porcentual (o mayor variación absoluta si no hay valor anterior). Esto permite analizar drift narrativo mes a mes sin NLP.
+
 3. **`run.json`** — snapshot completo de la corrida (reproducibilidad):
    ```json
    {
      "mes_nuevo": "abril 2026",
      "mes_anterior": "marzo 2026",
      "timestamp": "2026-05-02T14:32:11",
-     "excels_procesados": ["Métricas ANSES - Abril 2026.xlsx", ...],
+     "script_version": "1.0.0",
+     "inputs_hash": {
+       "Métricas ANSES - Abril 2026.xlsx": "md5:abc123...",
+       "Métricas Educación - Abril 2026.xlsx": "md5:def456...",
+       "TINA_Informe_Metricas_Marzo_2026.docx": "md5:ghi789..."
+     },
      "fuente_valores_anteriores": "historico.csv",
+     "decisiones": [
+       {"tipo": "huerfano", "seccion": "ANSES", "nodo": "Nuevo trámite X", "decision": "Cobros y Haberes"},
+       {"tipo": "fuzzy_match", "excel": "Cobros y Haberes", "config": "Cobros y haberes", "score": 0.94, "aceptado": true},
+       {"tipo": "sanidad_fallida", "archivo": "Métricas INAES - Abril 2026.xlsx", "decision": "omitir"}
+     ],
+     "totales": {
+       "ANSES": {"excel": 350074, "agrupaciones": 350074},
+       "Educación": {"excel": 400000, "agrupaciones": 400000}
+     },
      "valores_por_seccion": {"ANSES": {...}, ...},
-     "huerfanos_resueltos": {"ANSES": ["..."], ...},
-     "fuzzy_matches_aceptados": [{"excel": "Cobros y Haberes", "config": "Cobros y haberes", "score": 0.94}],
-     "auditoria": [{"nombre": "total_declarado_vs_nodos", "pasa": true, ...}, ...]
+     "auditoria": {
+       "checks_ejecutados": 42,
+       "fallos": 0,
+       "detalle": [{"nombre": "total_declarado_vs_nodos", "pasa": true, ...}]
+     }
    }
    ```
+
+   **`inputs_hash`** evita el escenario "corrí lo mismo pero dio distinto" — permite verificar que los Excel no cambiaron entre corridas. **`decisiones`** captura todo el camino interactivo para replay mental sin volver a abrir Excel/Word. **`totales`** acelera debugging al mostrar de un vistazo si Excel y agrupaciones coinciden por sección.
 
 Al final imprime un resumen:
 - Tablas actualizadas

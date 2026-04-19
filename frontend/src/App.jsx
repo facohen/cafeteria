@@ -11,43 +11,67 @@ export default function App() {
   const [products, setProducts] = useState([])
   const [categories, setCategories] = useState([])
   const [panel, setPanel] = useState(null)
+  const [filterCat, setFilterCat] = useState(null)
 
   const refresh = useCallback(async () => {
-    const [prods, cats] = await Promise.all([api.getProducts(), api.getCategories()])
-    setProducts(prods)
-    setCategories(cats)
+    try {
+      const [prods, cats] = await Promise.all([api.getProducts(), api.getCategories()])
+      setProducts(prods)
+      setCategories(cats)
+    } catch (e) {
+      console.error('Failed to load data', e)
+    }
   }, [])
 
   useEffect(() => { refresh() }, [refresh])
 
   async function saveProduct(data) {
-    if (panel?.data) {
-      await api.updateProduct(panel.data.id, data)
-    } else {
-      await api.createProduct(data)
+    try {
+      if (panel?.data) {
+        await api.updateProduct(panel.data.id, data)
+      } else {
+        await api.createProduct(data)
+      }
+      setPanel(null)
+      refresh()
+    } catch (e) {
+      console.error('Failed to save product', e)
+      alert('Error al guardar el producto. Intenta de nuevo.')
     }
-    setPanel(null)
-    refresh()
   }
 
   async function deleteProduct(id) {
-    await api.deleteProduct(id)
-    refresh()
+    try {
+      await api.deleteProduct(id)
+      refresh()
+    } catch (e) {
+      console.error('Failed to delete product', e)
+    }
   }
 
   async function saveCategory(data) {
-    if (panel?.data) {
-      await api.updateCategory(panel.data.id, data)
-    } else {
-      await api.createCategory(data)
+    try {
+      if (panel?.data) {
+        await api.updateCategory(panel.data.id, data)
+      } else {
+        await api.createCategory(data)
+      }
+      setPanel(null)
+      refresh()
+    } catch (e) {
+      console.error('Failed to save category', e)
+      alert('Error al guardar la categoría. Intenta de nuevo.')
     }
-    setPanel(null)
-    refresh()
   }
 
   async function deleteCategory(id) {
-    await api.deleteCategory(id)
-    refresh()
+    try {
+      await api.deleteCategory(id)
+      setFilterCat(null)
+      refresh()
+    } catch (e) {
+      console.error('Failed to delete category', e)
+    }
   }
 
   return (
@@ -58,6 +82,8 @@ export default function App() {
           <ProductList
             products={products}
             categories={categories}
+            filterCat={filterCat}
+            onFilterCat={setFilterCat}
             onEdit={p => setPanel({ type: 'product', data: p })}
             onDelete={deleteProduct}
             onAdd={() => setPanel({ type: 'product', data: null })}

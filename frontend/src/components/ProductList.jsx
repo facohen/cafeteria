@@ -1,9 +1,6 @@
-import { useState } from 'react'
 import ProductCard from './ProductCard'
 
-export default function ProductList({ products, categories, onEdit, onDelete, onAdd }) {
-  const [filterCat, setFilterCat] = useState(null)
-
+export default function ProductList({ products, categories, filterCat, onFilterCat, onEdit, onDelete, onAdd }) {
   const filtered = filterCat
     ? products.filter(p => p.category?.id === filterCat)
     : products
@@ -22,7 +19,7 @@ export default function ProductList({ products, categories, onEdit, onDelete, on
 
       <div className="flex gap-2 mb-4 flex-wrap">
         <button
-          onClick={() => setFilterCat(null)}
+          onClick={() => onFilterCat(null)}
           className={`text-xs px-3 py-1 rounded-full border transition-colors ${
             filterCat === null
               ? 'bg-[#4a2c17] text-[#f5e6d3] border-[#4a2c17]'
@@ -34,7 +31,7 @@ export default function ProductList({ products, categories, onEdit, onDelete, on
         {categories.map(cat => (
           <button
             key={cat.id}
-            onClick={() => setFilterCat(cat.id)}
+            onClick={() => onFilterCat(cat.id)}
             className={`text-xs px-3 py-1 rounded-full border transition-colors ${
               filterCat === cat.id
                 ? 'text-white border-transparent'

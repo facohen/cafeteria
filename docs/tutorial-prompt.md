@@ -1,86 +1,104 @@
-# CafeCito ☕ — Tutorial de Vibe Coding
+# CafeCito ☕ — Product Requirements Document
 
-> Construí una app fullstack de cafetería en 20 minutos. FastAPI + SQLite + React. Todo en español.
-
----
-
-## Qué vamos a construir
-
-Un sistema de gestión de cafetería llamado **CafeCito** con CRUD completo de productos y categorías, datos precargados y una UI moderna en colores café.
+> App de gestión de cafetería para demostración en vivo. Fullstack, datos reales, interfaz en español.
 
 ---
 
-## Stack
+## Contexto
 
-- **Backend:** Python + FastAPI + SQLite (solo SQLite, sin Postgres)
-- **Frontend:** React + Vite + TailwindCSS v4
-- **ORM:** SQLAlchemy con Pydantic v2
+CafeCito es el sistema interno de una cafetería artesanal. El equipo necesita gestionar su catálogo de productos y categorías desde una interfaz simple, moderna y en español. La app tiene que verse bien desde el primer arranque, con datos reales precargados.
 
 ---
 
-## Setup rápido
+## Problema que resuelve
 
-```bash
-# Proyecto
-mkdir cafecito && cd cafecito && mkdir backend frontend
-
-# Backend
-cd backend && python3 -m venv venv && source venv/bin/activate
-pip install fastapi uvicorn sqlalchemy pydantic
-
-# Frontend
-cd ../frontend
-npm create vite@latest . -- --template react && npm install
-npm install -D tailwindcss @tailwindcss/postcss postcss autoprefixer
-```
-
-> ⚠️ No usar `npx tailwindcss init -p` — Tailwind v4 es diferente.
-
-**`postcss.config.js`**
-```js
-export default { plugins: { '@tailwindcss/postcss': {}, autoprefixer: {} } }
-```
-
-**`src/index.css`**
-```css
-@import "tailwindcss";
-```
-
-> ⚠️ No usar `@tailwind base/components/utilities` — eso es v3 y rompe las clases custom.
+Sin esta app, el equipo gestiona el menú en papel o planillas. CafeCito centraliza el catálogo, permite actualizar precios y disponibilidad al instante, y organiza los productos por categoría.
 
 ---
 
-## Backend
+## Usuarios
 
-- Modelos: `Categoria` (nombre, descripcion, color) y `Producto` (nombre, precio, descripcion, disponible, categoria_id)
-- Base de datos: `sqlite:///./cafecito.db`
-- Endpoints CRUD en `/api/products/` y `/api/categories/`
-- CORS habilitado para `localhost:5173`
-- Seed automático al iniciar si la DB está vacía
+- **Encargado de cafetería:** crea y edita productos, cambia disponibilidad, gestiona categorías
+- No hay roles ni autenticación — es una app interna de uso único
 
 ---
 
-## Frontend
+## Funcionalidades requeridas
 
-Sidebar marrón `#4a2c17` con título `☕ CafeCito`. Área principal con grid de cards sobre fondo crema. Panel deslizante desde la derecha para crear/editar (no modal).
+### Productos
+- Ver todos los productos en una grilla de cards
+- Filtrar por categoría
+- Crear nuevo producto
+- Editar producto existente (nombre, precio, descripción, categoría, disponibilidad)
+- Eliminar producto
+- Ver claramente si un producto está disponible o no
 
-**Componentes:** `Sidebar`, `ProductList`, `ProductCard`, `ProductPanel`, `CategoryList`, `CategoryPanel`, `api.js`
+### Categorías
+- Ver lista de categorías con su color identificador
+- Crear, editar y eliminar categorías
+- Cada categoría tiene nombre, descripción y color
 
-**Todo en español:** Productos, Categorías, Agregar, Guardar, Cancelar, Disponible, No disponible.
+### General
+- Datos precargados al iniciar (no debe verse vacía en la demo)
+- Interfaz 100% en español
+- Nombre de la app: **CafeCito** visible en todo momento
 
 ---
 
-## Datos precargados
+## Datos del negocio
 
-**Categorías:** Espresso `#6B3D20`, Frappés `#5B8BD0`, Pasteles `#9B7EC8`, Snacks `#C8A96A`, Especiales `#4A8C5C`
+### Categorías iniciales
 
-**Productos:** Espresso Clásico $2.50, Cappuccino Artesanal $4.20, Frappé de Vainilla $5.50, Croissant de Almendra $3.80, Cheesecake de Frutos Rojos $4.90, Sandwich Club $6.20 *(no disponible)*, Matcha Latte $4.70, Cold Brew Tonic $3.90
+| Nombre | Descripción | Color |
+|--------|-------------|-------|
+| Espresso | Cafés base espresso tradicionales | marrón |
+| Frappés | Bebidas heladas y cremosas | azul |
+| Pasteles | Repostería artesanal y dulces | lila |
+| Snacks | Comida ligera y sandwiches | arena |
+| Especiales | Bebidas únicas de temporada | verde |
+
+### Productos iniciales
+
+| Nombre | Precio | Categoría | Disponible |
+|--------|--------|-----------|-----------|
+| Espresso Clásico | $2.50 | Espresso | ✓ |
+| Cappuccino Artesanal | $4.20 | Espresso | ✓ |
+| Frappé de Vainilla | $5.50 | Frappés | ✓ |
+| Croissant de Almendra | $3.80 | Pasteles | ✓ |
+| Cheesecake de Frutos Rojos | $4.90 | Pasteles | ✓ |
+| Sandwich Club | $6.20 | Snacks | ✗ |
+| Matcha Latte | $4.70 | Especiales | ✓ |
+| Cold Brew Tonic | $3.90 | Especiales | ✓ |
 
 ---
 
-## Flujo (20 min)
+## Diseño y experiencia
 
-1. **0–2 min** — Setup y dependencias
-2. **2–10 min** — Backend: modelos, endpoints, seed
-3. **10–18 min** — Frontend: componentes, estilos, conexión API
-4. **18–20 min** — Demo en vivo con CRUD completo
+- Estética de cafetería moderna: colores marrones, beige y dorado
+- Sidebar de navegación fijo con el logo de la app
+- Cards de productos elegantes con badge de categoría y estado de disponibilidad
+- Formularios en un panel lateral deslizante (no interrumpe la vista del catálogo)
+- Sin modales centrados, sin popups
+
+---
+
+## Safeguards para la implementación
+
+- **Base de datos:** solo SQLite — no proponer ni usar Postgres, MySQL u otra
+- **Idioma:** toda la UI en español — ningún texto visible en inglés
+- **Sin autenticación:** no agregar login, roles ni guards
+- **Sin paginación:** los 8 productos entran en pantalla
+- **Sin órdenes ni pedidos:** el alcance es solo el catálogo
+- **TailwindCSS v4:** la configuración de PostCSS y el import de CSS son distintos a v3 — confirmar versión antes de escribir config
+- **Seed automático:** la app nunca debe verse vacía al iniciar por primera vez
+- **Stack a decidir en brainstorming:** el instructor elige Python/Node, DB y librerías con el grupo en el momento
+
+---
+
+## Fuera de alcance
+
+- Autenticación y roles
+- Gestión de pedidos u órdenes
+- Carga de imágenes
+- Reportes o analytics
+- Multi-idioma

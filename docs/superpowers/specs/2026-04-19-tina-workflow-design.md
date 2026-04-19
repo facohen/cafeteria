@@ -163,19 +163,21 @@ Los PNG nuevos reemplazan a los viejos en el docx manteniendo los mismos `rId` y
 
 Leyenda de los gráficos se actualiza: "Febrero 2026" → "Marzo 2026", etc.
 
-### 8. Regeneración de narrativas
+### 8. Regeneración de narrativas (vía chat)
 
 Identifica los párrafos narrativos en el Word por heurística: párrafos que están debajo de una tabla de comparación y contienen números con `%`.
 
-Por cada sección con narrativa:
-- Arma un prompt con:
-  - La tabla completa (agrupación | valor anterior | valor nuevo | variación%)
-  - El párrafo narrativo del mes anterior como ejemplo de estilo/longitud
-  - Instrucciones: idioma español, tono ejecutivo-técnico, 1-3 oraciones, mencionar el driver principal del cambio (mayor variación absoluta o mayor %), mencionar ítems que se estancaron o cayeron si son relevantes
-- Llama a Claude API con modelo `claude-sonnet-4-6`
-- Reemplaza el párrafo manteniendo el estilo de formato (negrita si tenía, etc.)
+Por cada sección con narrativa, el script:
+- Imprime un bloque estructurado que contiene:
+  - `?? NARRATIVA <sección>`
+  - La tabla completa en markdown (agrupación | valor anterior | valor nuevo | variación%)
+  - El párrafo narrativo del mes anterior como referencia de estilo
+  - Instrucciones breves recordando tono (1–3 oraciones, español ejecutivo-técnico, mencionar driver principal)
+- Espera en stdin el párrafo nuevo
+- Claude (en el chat) lee el bloque, redacta el párrafo, y se lo pasa al script
+- El script reemplaza el párrafo manteniendo el formato original (negrita, cursiva)
 
-Si no hay API key configurada (`ANTHROPIC_API_KEY` en env), imprime `?? Falta ANTHROPIC_API_KEY — dejar párrafos del mes anterior sin cambiar? [s/n]`.
+No requiere API key ni conexión externa — toda la generación de narrativas pasa por el chat con Claude durante la ejecución del script.
 
 ### 9. Auditoría cross (estilo Big Five / McKinsey)
 
@@ -257,8 +259,8 @@ Claude (que corre el script desde el chat) transcribe la pregunta al usuario, ob
 Tipos de preguntas esperados:
 - Nodo huérfano (agrupación destino)
 - Agrupación vacía (mantener con 0 / eliminar)
-- Falta API key (continuar sin narrativas / abortar)
 - Excel con estructura inesperada (omitir sección / abortar)
+- Bloque de narrativa (Claude en el chat redacta el párrafo y lo pasa al stdin)
 
 ## Errores y casos límite
 

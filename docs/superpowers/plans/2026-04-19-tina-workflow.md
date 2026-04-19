@@ -6,7 +6,7 @@
 
 **Architecture:** Single-process Python CLI. Parses Excel trees → applies grouping config → compares with previous month's Word → updates tables → regenerates charts → generates narratives via Claude API → runs cross-audit → saves Word. Interactive prompts via stdin when grouping is ambiguous.
 
-**Tech Stack:** Python 3.12, `openpyxl` (Excel), `python-docx` (Word), `matplotlib` (charts), `anthropic` SDK (narratives), standard library for everything else.
+**Tech Stack:** Python 3.12, `openpyxl` (Excel), `python-docx` (Word), `matplotlib` (charts), standard library for everything else. Narratives are generated via the chat with Claude (no API key needed) using a structured stdin prompt.
 
 ---
 
@@ -26,7 +26,7 @@
 │   ├── word_reader.py          # parse previous month's Word (extract values)
 │   ├── word_writer.py          # write/update the new Word
 │   ├── graficos.py             # matplotlib chart generation
-│   ├── narrativa.py            # Claude API call + prompt building
+│   ├── narrativa.py            # build narrative prompt block + read reply from stdin
 │   ├── auditoria.py            # cross-check audit suite
 │   └── preguntar.py            # stdin prompt helper
 └── tests/
@@ -70,7 +70,6 @@ mkdir -p /Users/fede/Documents/tina/workflow/prompts
 openpyxl>=3.1
 python-docx>=1.2
 matplotlib>=3.8
-anthropic>=0.40
 pytest>=8.0
 ```
 
@@ -1305,43 +1304,44 @@ git commit -m "feat: chart generator extracted into reusable module"
 
 ---
 
-## Task 9: Narrativa — generar con Claude API
+## Task 9: Narrativa — generar vía chat (stdin)
 
 **Files:**
 - Create: `/Users/fede/Documents/tina/workflow/lib/narrativa.py`
 - Create: `/Users/fede/Documents/tina/workflow/prompts/narrativa.txt`
 - Create: `/Users/fede/Documents/tina/workflow/tests/test_narrativa.py`
 
+El script no llama a ninguna API. Imprime un bloque estructurado a stdout (con prefijo `?? NARRATIVA`), lee varias líneas del stdin hasta un delimitador (`===FIN===`), y ese es el párrafo nuevo. Claude (en el chat) lee el bloque impreso, redacta el párrafo, y se lo pasa al script al stdin terminado con `===FIN===`.
+
 - [ ] **Step 9.1: Write the prompt template**
 
 File: `prompts/narrativa.txt`
 
 ```
-Vas a reescribir un párrafo narrativo para un informe mensual de métricas del chatbot TINA.
+?? NARRATIVA — Sección: {seccion}
 
-Sección: {seccion}
-
-Tabla comparativa (mes anterior vs mes nuevo):
+Tabla comparativa ({legend_anterior} vs {legend_nuevo}):
 {tabla_markdown}
 
-Párrafo anterior (usá solo como referencia de estilo y longitud; los números son del mes anterior y NO los repitas tal cual):
+Párrafo anterior (solo como referencia de estilo y longitud):
 "{parrafo_anterior}"
 
 Instrucciones:
-- Escribí en español argentino, tono ejecutivo-técnico, 1–3 oraciones.
-- Mencioná el driver principal del cambio (mayor variación absoluta o mayor %).
-- Si hay caídas o ítems estancados relevantes, mencionalos.
-- Usá SOLO valores que estén en la tabla.
-- No uses frases hechas tipo "es importante destacar que".
-- Devolvé únicamente el párrafo, sin comillas ni encabezados.
+- Español argentino, tono ejecutivo-técnico, 1–3 oraciones.
+- Mencionar el driver principal del cambio (mayor variación absoluta o mayor %).
+- Si hay caídas o ítems estancados relevantes, mencionar.
+- Usar SOLO valores que estén en la tabla.
+- Sin frases hechas tipo "es importante destacar que".
+
+Pegá el párrafo nuevo seguido de una línea con "===FIN===":
 ```
 
-- [ ] **Step 9.2: Write failing tests (mocked API)**
+- [ ] **Step 9.2: Write failing tests**
 
 File: `tests/test_narrativa.py`
 
 ```python
-from unittest.mock import patch, MagicMock
+import io
 from lib.narrativa import generar_narrativa, _tabla_a_markdown
 
 
@@ -1356,20 +1356,32 @@ def test_tabla_a_markdown():
     assert "200" in md
 
 
-def test_generar_narrativa_llama_api():
-    fake_response = MagicMock()
-    fake_response.content = [MagicMock(text="Grupo A creció 100%.")]
+def test_generar_narrativa_lee_stdin_hasta_delimitador(monkeypatch, capsys):
+    entrada = "Grupo A creció 100%.\nSegunda oración.\n===FIN===\n"
+    monkeypatch.setattr("sys.stdin", io.StringIO(entrada))
+    out = generar_narrativa(
+        seccion="Test",
+        tabla=[("Grupo A", 100, 200, 100.0)],
+        parrafo_anterior="Algo creció.",
+        legend_anterior="Feb", legend_nuevo="Mar",
+    )
+    assert out == "Grupo A creció 100%.\nSegunda oración."
+    printed = capsys.readouterr().out
+    assert "?? NARRATIVA" in printed
+    assert "Test" in printed
+    assert "Grupo A" in printed  # la tabla se imprime
 
-    with patch("lib.narrativa.anthropic.Anthropic") as mock_client:
-        mock_client.return_value.messages.create.return_value = fake_response
-        out = generar_narrativa(
-            seccion="Test",
-            tabla=[("Grupo A", 100, 200, 100.0)],
-            parrafo_anterior="Algo creció.",
-            legend_anterior="Feb", legend_nuevo="Mar",
-            api_key="fake",
-        )
-        assert out == "Grupo A creció 100%."
+
+def test_generar_narrativa_vacia(monkeypatch):
+    entrada = "===FIN===\n"
+    monkeypatch.setattr("sys.stdin", io.StringIO(entrada))
+    out = generar_narrativa(
+        seccion="X",
+        tabla=[("A", 1, 2, 100.0)],
+        parrafo_anterior="x",
+        legend_anterior="a", legend_nuevo="b",
+    )
+    assert out == ""
 ```
 
 - [ ] **Step 9.3: Run tests to fail**
@@ -1381,12 +1393,17 @@ pytest tests/test_narrativa.py -v
 - [ ] **Step 9.4: Implement `lib/narrativa.py`**
 
 ```python
-"""Generate narrative paragraphs via Claude API."""
-from __future__ import annotations
-from pathlib import Path
-import anthropic
+"""Generate narrative paragraphs by asking Claude via stdin.
 
-MODEL = "claude-sonnet-4-6"
+Prints a structured '?? NARRATIVA' block to stdout, then reads stdin line-by-line
+until a line containing only '===FIN===' is received. The concatenated lines
+(minus the delimiter) are returned as the narrative.
+"""
+from __future__ import annotations
+import sys
+from pathlib import Path
+
+DELIMITADOR = "===FIN==="
 
 
 def _tabla_a_markdown(
@@ -1412,20 +1429,26 @@ def generar_narrativa(
     parrafo_anterior: str,
     legend_anterior: str,
     legend_nuevo: str,
-    api_key: str | None = None,
 ) -> str:
-    client = anthropic.Anthropic(api_key=api_key) if api_key else anthropic.Anthropic()
-    prompt = _cargar_prompt().format(
+    bloque = _cargar_prompt().format(
         seccion=seccion,
         tabla_markdown=_tabla_a_markdown(tabla, legend_anterior, legend_nuevo),
         parrafo_anterior=parrafo_anterior,
+        legend_anterior=legend_anterior,
+        legend_nuevo=legend_nuevo,
     )
-    resp = client.messages.create(
-        model=MODEL,
-        max_tokens=400,
-        messages=[{"role": "user", "content": prompt}],
-    )
-    return resp.content[0].text.strip()
+    print(bloque)
+    sys.stdout.flush()
+
+    lineas: list[str] = []
+    while True:
+        linea = sys.stdin.readline()
+        if not linea:
+            break
+        if linea.strip() == DELIMITADOR:
+            break
+        lineas.append(linea.rstrip("\n"))
+    return "\n".join(lineas).strip()
 ```
 
 - [ ] **Step 9.5: Run tests and verify pass**
@@ -1438,7 +1461,7 @@ pytest tests/test_narrativa.py -v
 
 ```bash
 git add lib/narrativa.py prompts/narrativa.txt tests/test_narrativa.py
-git commit -m "feat: narrative generator via Claude API with mocked tests"
+git commit -m "feat: narrative generator via chat stdin (no API key needed)"
 ```
 
 ---
@@ -1909,7 +1932,6 @@ Uso: python generar_informe.py "abril 2026"
 """
 from __future__ import annotations
 import json
-import os
 import shutil
 import sys
 import tempfile
@@ -2064,15 +2086,8 @@ def main(mes_nuevo_arg: str) -> int:
     # Reemplazo de imágenes por rId — mapping definido en config constante
     # (ver Task 13 para el mapeo real)
 
-    # Fase 8: narrativas (solo si hay API key)
-    api_key = os.environ.get("ANTHROPIC_API_KEY")
-    if not api_key:
-        r = preguntar(
-            "Falta ANTHROPIC_API_KEY. ¿Saltar generación de narrativas?",
-            opciones=["s", "n"],
-        )
-        if r == "n":
-            return 5
+    # Fase 8: narrativas (vía chat, se manejan en la integración de Task 14)
+    # (no requiere API key — Claude en el chat redacta los párrafos vía stdin)
 
     # Fase 9: auditoría
     resultados: list[CheckResult] = []
@@ -2380,82 +2395,73 @@ git commit -m "feat: table index mapping + table update orchestration for TINA r
 Agregar al orchestrator después de guardar las tablas:
 
 ```python
-    # Fase 8: narrativas (si hay API key)
-    if api_key:
-        from lib.narrativa import generar_narrativa
-        doc = Document(out_path)
+    # Fase 8: narrativas vía chat
+    from lib.narrativa import generar_narrativa
+    doc = Document(out_path)
 
-        # Mapeo: sección -> índice de párrafo con narrativa en el Word
-        # Basado en marzo 2026: párrafos justo después de cada tabla de comparación
-        NARRATIVAS_POR_SECCION = {
-            "Educación": 20,  # índices a confirmar; si no existe, saltar
-            "Trabajo": 26,
-            # otras secciones sin narrativa en el template original se agregan cuando aparezcan
-        }
+    # Mapeo: sección -> índice de párrafo con narrativa en el Word
+    # Basado en marzo 2026: párrafos justo después de cada tabla de comparación
+    NARRATIVAS_POR_SECCION = {
+        "Educación": 20,  # índices a confirmar en dry-run (Task 15)
+        "Trabajo": 26,
+        # otras secciones sin narrativa en el template original se agregan cuando aparezcan
+    }
 
-        for seccion, idx_parrafo in NARRATIVAS_POR_SECCION.items():
-            if seccion not in valores_por_seccion:
-                continue
-            try:
-                parrafo = doc.paragraphs[idx_parrafo]
-            except IndexError:
-                continue
+    for seccion, idx_parrafo in NARRATIVAS_POR_SECCION.items():
+        if seccion not in valores_por_seccion:
+            continue
+        try:
+            parrafo = doc.paragraphs[idx_parrafo]
+        except IndexError:
+            continue
 
-            parrafo_anterior = parrafo.text
-            vals = valores_por_seccion[seccion]
-            vals_ant = {k: vals_ant_completo.get(k, 0) for k in vals}
-            tabla_para_narrativa = [
-                (nombre, vals_ant.get(nombre, 0), nuevo,
-                 ((nuevo - vals_ant[nombre]) / vals_ant[nombre] * 100) if vals_ant.get(nombre) else None)
-                for nombre, nuevo in vals.items()
-            ]
-            try:
+        parrafo_anterior = parrafo.text
+        vals = valores_por_seccion[seccion]
+        vals_ant = {k: vals_ant_completo.get(k, 0) for k in vals}
+        tabla_para_narrativa = [
+            (nombre, vals_ant.get(nombre, 0), nuevo,
+             ((nuevo - vals_ant[nombre]) / vals_ant[nombre] * 100) if vals_ant.get(nombre) else None)
+            for nombre, nuevo in vals.items()
+        ]
+        nueva_narrativa = generar_narrativa(
+            seccion=seccion,
+            tabla=tabla_para_narrativa,
+            parrafo_anterior=parrafo_anterior,
+            legend_anterior=mes_ant_legend,
+            legend_nuevo=mes_nue_legend,
+        )
+        if not nueva_narrativa:
+            continue  # Claude respondió vacío → dejar el párrafo anterior
+
+        # Verificar no-alucinación
+        chk = check_narrativa_sin_alucinaciones(nueva_narrativa, tabla_para_narrativa)
+        if not chk.pasa:
+            print(f"  ⚠️  Narrativa de {seccion} contiene números fuera de la tabla: {chk.detalle}")
+            r = preguntar(
+                f"¿Usar la narrativa igual, regenerar, o dejar la anterior?",
+                opciones=["usar", "regenerar", "dejar"],
+            )
+            if r == "regenerar":
                 nueva_narrativa = generar_narrativa(
                     seccion=seccion,
                     tabla=tabla_para_narrativa,
                     parrafo_anterior=parrafo_anterior,
                     legend_anterior=mes_ant_legend,
                     legend_nuevo=mes_nue_legend,
-                    api_key=api_key,
                 )
-            except Exception as e:
-                print(f"  ⚠️  Narrativa de {seccion} falló: {e}")
+            elif r == "dejar":
                 continue
 
-            # Verificar no-alucinación
-            chk = check_narrativa_sin_alucinaciones(nueva_narrativa, tabla_para_narrativa)
-            if not chk.pasa:
-                print(f"  ⚠️  Narrativa de {seccion} contiene números fuera de la tabla: {chk.detalle}")
-                r = preguntar(
-                    f"¿Usar la narrativa igual, regenerar, o dejar la anterior?",
-                    opciones=["usar", "regenerar", "dejar"],
-                )
-                if r == "regenerar":
-                    # reintentar una vez
-                    try:
-                        nueva_narrativa = generar_narrativa(
-                            seccion=seccion,
-                            tabla=tabla_para_narrativa,
-                            parrafo_anterior=parrafo_anterior,
-                            legend_anterior=mes_ant_legend,
-                            legend_nuevo=mes_nue_legend,
-                            api_key=api_key,
-                        )
-                    except Exception:
-                        continue
-                elif r == "dejar":
-                    continue
+        # Reemplazar el texto del párrafo
+        for run in parrafo.runs:
+            run.text = ""
+        if parrafo.runs:
+            parrafo.runs[0].text = nueva_narrativa
+        else:
+            parrafo.add_run(nueva_narrativa)
+        resultados.append(chk)
 
-            # Reemplazar el texto del párrafo
-            for run in parrafo.runs:
-                run.text = ""
-            if parrafo.runs:
-                parrafo.runs[0].text = nueva_narrativa
-            else:
-                parrafo.add_run(nueva_narrativa)
-            resultados.append(chk)
-
-        doc.save(out_path)
+    doc.save(out_path)
 ```
 
 - [ ] **Step 14.2: Commit**
@@ -2477,9 +2483,10 @@ Para esto necesitás que exista `~/Documents/tina/febrero 2026/` con los Excel d
 
 ```bash
 cd /Users/fede/Documents/tina/workflow
-export ANTHROPIC_API_KEY="..."  # si querés probar narrativas
 python generar_informe.py "marzo 2026"
 ```
+
+Cuando el script imprima un bloque `?? NARRATIVA`, pasame ese bloque al chat y te devuelvo el párrafo (terminado con `===FIN===`) para que se lo pegues al stdin.
 
 - [ ] **Step 15.2: Revisar output**
 

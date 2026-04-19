@@ -200,6 +200,7 @@ Antes de guardar el Word, corre una batería completa de verificaciones numéric
 
 **Checks por Excel individual:**
 - **Total declarado vs suma de nodos**: el valor "Total de interacciones" al pie del Excel debe igualar la suma de `valor_propio` de todos los nodos (incluidos disparadores). Reportar diferencia si existe.
+- **Check de sanidad post-parseo**: si la diferencia supera la tolerancia (±1), es señal fuerte de indentación mal detectada (merged cells, columnas vacías intermedias). Abortar con mensaje que indique archivo, total declarado, suma calculada y diferencia — no seguir con datos dudosos.
 - **Suma canales = total**: en Excels con desglose WhatsApp + Webchat, para cada fila `valor_propio ≈ whatsapp + webchat` (tolerancia ±1 por redondeo).
 - **Valores negativos o no numéricos**: reportar filas con `None`, `"N/A"` o valores < 0.
 - **Duplicados de nombre a la misma profundidad bajo mismo padre**: reportar (indica problema de parseo de indentación).
@@ -238,16 +239,42 @@ El usuario decide. Si aborta, no se escribe el archivo final; se guarda en `~/Do
 
 Output: `~/Documents/tina/<mes nuevo>/TINA_Informe_Metricas_<Mes>_<Año>.docx`
 
-**Escribir histórico**: también guarda `~/Documents/tina/<mes nuevo>/historico.csv` con formato:
+**Artefactos de corrida** guardados junto al Word:
 
-```
-seccion,agrupacion,valor
-ANSES,Cobros y Haberes,122578
-ANSES,Jubilación / Pensión,36121
-...
-```
+1. **`historico.csv`** — fuente autoritativa para el próximo mes:
+   ```
+   seccion,agrupacion,valor
+   ANSES,Cobros y Haberes,122578
+   ANSES,Jubilación / Pensión,36121
+   ...
+   ```
 
-Este CSV es la fuente autoritativa para el cálculo de variaciones del próximo mes.
+2. **`narrativas.json`** — auditoría de narrativas generadas por el chat:
+   ```json
+   {
+     "Educación": {
+       "tabla": [{"nombre": "Becas/programas", "anterior": 98244, "nuevo": 298245, "variacion": 203.6}, ...],
+       "parrafo_anterior": "Educación creció un +150,3% ...",
+       "parrafo_nuevo": "Educación volvió a expandirse ..."
+     },
+     ...
+   }
+   ```
+
+3. **`run.json`** — snapshot completo de la corrida (reproducibilidad):
+   ```json
+   {
+     "mes_nuevo": "abril 2026",
+     "mes_anterior": "marzo 2026",
+     "timestamp": "2026-05-02T14:32:11",
+     "excels_procesados": ["Métricas ANSES - Abril 2026.xlsx", ...],
+     "fuente_valores_anteriores": "historico.csv",
+     "valores_por_seccion": {"ANSES": {...}, ...},
+     "huerfanos_resueltos": {"ANSES": ["..."], ...},
+     "fuzzy_matches_aceptados": [{"excel": "Cobros y Haberes", "config": "Cobros y haberes", "score": 0.94}],
+     "auditoria": [{"nombre": "total_declarado_vs_nodos", "pasa": true, ...}, ...]
+   }
+   ```
 
 Al final imprime un resumen:
 - Tablas actualizadas

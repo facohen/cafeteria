@@ -47,6 +47,19 @@ El argumento es el nombre exacto de la carpeta con los Excel del mes nuevo.
 - Si la carpeta del mes anterior no existe, abortar con mensaje claro indicando que se requiere un Word plantilla.
 - Lista archivos `.xlsx` del mes nuevo y los mapea a secciones por regex sobre el nombre (patrones: `ANSES`, `Educación`, `Trabajo`, `Niñez`, `INAES`, `Capital Humano`, `Línea 102`).
 
+### 2a. Normalización de strings
+
+Antes de construir el árbol, todo nombre de nodo pasa por `normalizar(s)`:
+- Aplicar Unicode NFKC (unifica variantes de caracteres)
+- Strip externo
+- Colapsar espacios internos múltiples a uno solo
+- NO cambia mayúsculas/minúsculas (el estilo del informe las respeta)
+
+Al mapear nodos contra `agrupaciones.json`:
+- Primer intento: match exacto post-normalización
+- Si no hay match exacto, intentar match fuzzy (`difflib.SequenceMatcher`) con umbral ≥ 0.9
+- Si hay match fuzzy, reportar al usuario: `?? Match aproximado: "<nodo Excel>" ≈ "<nodo config>" (similitud=0.92). ¿Aceptar? [s/n]`. Si acepta, se registra en `agrupaciones.json` con un alias.
+
 ### 2. Parseo de cada Excel
 
 Cada Excel tiene una o más hojas con una tabla en formato de cascada de indentación:
@@ -120,7 +133,9 @@ Al procesar el mes nuevo, para cada agrupación de cada sección:
 
 ### 5. Comparación con mes anterior
 
-Parsea el Word del mes anterior para extraer las tablas de variación (feb/mar). De esas tablas obtiene los valores "mes anterior" por agrupación.
+**Fuente primaria de verdad**: al final de cada corrida, el script escribe `~/Documents/tina/<mes>/historico.csv` con una fila por sección+agrupación+valor. Esto es la fuente autoritativa para el próximo mes.
+
+**Fallback al Word**: si el CSV no existe para el mes anterior (por ejemplo, el primer mes), parsea el Word del mes anterior para extraer las tablas de variación.
 
 Para cada agrupación del mes nuevo:
 - Si existía en el Word anterior → usar ese valor como "mes anterior" para la variación
@@ -222,6 +237,17 @@ El usuario decide. Si aborta, no se escribe el archivo final; se guarda en `~/Do
 ### 10. Guardar
 
 Output: `~/Documents/tina/<mes nuevo>/TINA_Informe_Metricas_<Mes>_<Año>.docx`
+
+**Escribir histórico**: también guarda `~/Documents/tina/<mes nuevo>/historico.csv` con formato:
+
+```
+seccion,agrupacion,valor
+ANSES,Cobros y Haberes,122578
+ANSES,Jubilación / Pensión,36121
+...
+```
+
+Este CSV es la fuente autoritativa para el cálculo de variaciones del próximo mes.
 
 Al final imprime un resumen:
 - Tablas actualizadas

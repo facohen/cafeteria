@@ -21,7 +21,9 @@
 ├── lib/
 │   ├── __init__.py
 │   ├── descubrimiento.py       # find previous month, map excels to sections
+│   ├── normalizacion.py        # normalize strings + fuzzy match
 │   ├── excel_parser.py         # parse excel cascade → tree
+│   ├── historico.py            # read/write historico.csv
 │   ├── agrupaciones.py         # apply groupings, handle orphans
 │   ├── word_reader.py          # parse previous month's Word (extract values)
 │   ├── word_writer.py          # write/update the new Word
@@ -632,6 +634,208 @@ Expected: 3 passed.
 ```bash
 git add lib/preguntar.py tests/test_preguntar.py
 git commit -m "feat: stdin prompt helper with option validation"
+```
+
+---
+
+## Task 4b: Normalización de strings + fuzzy match
+
+**Files:**
+- Create: `/Users/fede/Documents/tina/workflow/lib/normalizacion.py`
+- Create: `/Users/fede/Documents/tina/workflow/tests/test_normalizacion.py`
+
+- [ ] **Step 4b.1: Write failing tests**
+
+File: `tests/test_normalizacion.py`
+
+```python
+from lib.normalizacion import normalizar, match_fuzzy
+
+
+def test_normalizar_strip():
+    assert normalizar("  Hola  ") == "Hola"
+
+
+def test_normalizar_espacios_internos():
+    assert normalizar("Hola   mundo") == "Hola mundo"
+
+
+def test_normalizar_nfkc():
+    # U+FB01 (ﬁ ligature) → "fi"
+    assert normalizar("o\ufb01cina") == "oficina"
+
+
+def test_normalizar_preserva_caso():
+    assert normalizar("ANSES - Intro") == "ANSES - Intro"
+
+
+def test_match_fuzzy_exacto():
+    candidatos = ["ANSES - Intro", "Jubilación/pensión"]
+    assert match_fuzzy("ANSES - Intro", candidatos, umbral=0.9) == ("ANSES - Intro", 1.0)
+
+
+def test_match_fuzzy_cercano():
+    candidatos = ["Cobros y haberes"]
+    m, score = match_fuzzy("Cobros y Haberes ", candidatos, umbral=0.9)
+    assert m == "Cobros y haberes"
+    assert score >= 0.9
+
+
+def test_match_fuzzy_lejano_retorna_none():
+    candidatos = ["Jubilación"]
+    m, score = match_fuzzy("Totalmente diferente", candidatos, umbral=0.9)
+    assert m is None
+```
+
+- [ ] **Step 4b.2: Run to fail**
+
+```bash
+pytest tests/test_normalizacion.py -v
+```
+
+- [ ] **Step 4b.3: Implement `lib/normalizacion.py`**
+
+```python
+"""String normalization + fuzzy matching for node names."""
+from __future__ import annotations
+import re
+import unicodedata
+from difflib import SequenceMatcher
+
+
+def normalizar(s: str) -> str:
+    s = unicodedata.normalize("NFKC", s)
+    s = s.strip()
+    s = re.sub(r"\s+", " ", s)
+    return s
+
+
+def match_fuzzy(
+    texto: str,
+    candidatos: list[str],
+    umbral: float = 0.9,
+) -> tuple[str | None, float]:
+    """Return best fuzzy match above umbral, else (None, score)."""
+    t = normalizar(texto).lower()
+    mejor = None
+    mejor_score = 0.0
+    for c in candidatos:
+        score = SequenceMatcher(None, t, normalizar(c).lower()).ratio()
+        if score > mejor_score:
+            mejor_score = score
+            mejor = c
+    if mejor_score >= umbral:
+        return mejor, mejor_score
+    return None, mejor_score
+```
+
+- [ ] **Step 4b.4: Run tests and verify pass**
+
+```bash
+pytest tests/test_normalizacion.py -v
+```
+
+Expected: 7 passed.
+
+- [ ] **Step 4b.5: Commit**
+
+```bash
+git add lib/normalizacion.py tests/test_normalizacion.py
+git commit -m "feat: string normalization + fuzzy matching for node names"
+```
+
+---
+
+## Task 4c: Histórico CSV
+
+**Files:**
+- Create: `/Users/fede/Documents/tina/workflow/lib/historico.py`
+- Create: `/Users/fede/Documents/tina/workflow/tests/test_historico.py`
+
+- [ ] **Step 4c.1: Write failing tests**
+
+File: `tests/test_historico.py`
+
+```python
+from pathlib import Path
+from lib.historico import escribir_historico, leer_historico
+
+
+def test_escribir_y_leer_historico(tmp_path):
+    path = tmp_path / "historico.csv"
+    datos = {
+        "ANSES": {"Cobros y Haberes": 122578, "ANSES - Menú": 32264},
+        "Educación": {"Becas/programas": 298245},
+    }
+    escribir_historico(path, datos)
+    leido = leer_historico(path)
+    assert leido == datos
+
+
+def test_leer_historico_inexistente_retorna_dict_vacio(tmp_path):
+    assert leer_historico(tmp_path / "no_existe.csv") == {}
+
+
+def test_escribir_historico_utf8(tmp_path):
+    path = tmp_path / "historico.csv"
+    datos = {"Niñez": {"Acompañamiento social": 2080}}
+    escribir_historico(path, datos)
+    contenido = path.read_text(encoding="utf-8")
+    assert "Niñez" in contenido
+    assert "Acompañamiento social" in contenido
+```
+
+- [ ] **Step 4c.2: Run to fail**
+
+```bash
+pytest tests/test_historico.py -v
+```
+
+- [ ] **Step 4c.3: Implement `lib/historico.py`**
+
+```python
+"""Read/write historico.csv — the authoritative source for previous month's values."""
+from __future__ import annotations
+import csv
+from pathlib import Path
+
+
+def escribir_historico(path: Path, datos: dict[str, dict[str, int]]) -> None:
+    with path.open("w", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["seccion", "agrupacion", "valor"])
+        for seccion, vals in datos.items():
+            for agrupacion, valor in vals.items():
+                writer.writerow([seccion, agrupacion, valor])
+
+
+def leer_historico(path: Path) -> dict[str, dict[str, int]]:
+    if not path.exists():
+        return {}
+    out: dict[str, dict[str, int]] = {}
+    with path.open("r", encoding="utf-8", newline="") as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            sec = row["seccion"]
+            ag = row["agrupacion"]
+            val = int(row["valor"])
+            out.setdefault(sec, {})[ag] = val
+    return out
+```
+
+- [ ] **Step 4c.4: Run tests and verify pass**
+
+```bash
+pytest tests/test_historico.py -v
+```
+
+Expected: 3 passed.
+
+- [ ] **Step 4c.5: Commit**
+
+```bash
+git add lib/historico.py tests/test_historico.py
+git commit -m "feat: historico.csv read/write as authoritative previous-month source"
 ```
 
 ---
@@ -2049,7 +2253,15 @@ def main(mes_nuevo_arg: str) -> int:
         huerfanos_resueltos[seccion] = huerfanos
 
     # Fase 4: valores del mes anterior
-    valores_anterior_word = leer_valores_por_agrupacion(word_anterior)
+    # Fuente primaria: historico.csv del mes anterior
+    # Fallback: parsear el Word anterior
+    from lib.historico import leer_historico, escribir_historico
+    historico_ant = leer_historico(mes_ant_dir / "historico.csv")
+    if historico_ant:
+        # Aplanar en un dict {agrupacion: valor} para el Word reader de compatibilidad
+        valores_anterior_word = {ag: v for sec in historico_ant.values() for ag, v in sec.items()}
+    else:
+        valores_anterior_word = leer_valores_por_agrupacion(word_anterior)
 
     # Fase 5: copiar el Word anterior como base y renombrar
     out_path = mes_nuevo_dir / f"TINA_Informe_Metricas_{mes_nuevo_arg.replace(' ', '_').title()}.docx"
@@ -2114,7 +2326,14 @@ def main(mes_nuevo_arg: str) -> int:
             print(f"Guardado en {borrador}")
             return 6
 
+    # Guardar historico.csv para el próximo mes
+    historico_out = {
+        seccion: dict(vals) for seccion, vals in valores_por_seccion.items()
+    }
+    escribir_historico(mes_nuevo_dir / "historico.csv", historico_out)
+
     print(f"\n✓ Informe generado: {out_path}")
+    print(f"✓ Histórico guardado en {mes_nuevo_dir / 'historico.csv'}")
     return 0
 
 
@@ -2509,11 +2728,13 @@ git commit -m "fix: ajustes encontrados en dry-run contra marzo/febrero"
 1. **Spec coverage**:
    - ✅ Descubrimiento (Task 3)
    - ✅ Parseo Excel (Task 2)
+   - ✅ Normalización + fuzzy (Task 4b)
+   - ✅ Histórico CSV (Task 4c)
    - ✅ Cargar agrupaciones + resolver huérfanos (Tasks 5, 6)
-   - ✅ Comparar con mes anterior (Task 7)
+   - ✅ Comparar con mes anterior (Task 7 como fallback)
    - ✅ Actualización de Word (Tasks 10, 13)
    - ✅ Gráficos (Task 8)
-   - ✅ Narrativas (Tasks 9, 14)
+   - ✅ Narrativas vía chat (Tasks 9, 14)
    - ✅ Auditoría (Task 11)
    - ✅ Interacción (Task 4)
    - ✅ Orchestration (Task 12)

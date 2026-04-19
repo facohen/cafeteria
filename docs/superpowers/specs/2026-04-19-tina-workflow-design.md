@@ -177,7 +177,47 @@ Por cada sección con narrativa:
 
 Si no hay API key configurada (`ANTHROPIC_API_KEY` en env), imprime `?? Falta ANTHROPIC_API_KEY — dejar párrafos del mes anterior sin cambiar? [s/n]`.
 
-### 9. Guardar
+### 9. Auditoría cross (estilo Big Five / McKinsey)
+
+Antes de guardar el Word, corre una batería completa de verificaciones numéricas. Cualquier inconsistencia se reporta como `?? AUDIT:` y se pregunta al usuario si continuar o abortar.
+
+**Checks por Excel individual:**
+- **Total declarado vs suma de nodos**: el valor "Total de interacciones" al pie del Excel debe igualar la suma de `valor_propio` de todos los nodos (incluidos disparadores). Reportar diferencia si existe.
+- **Suma canales = total**: en Excels con desglose WhatsApp + Webchat, para cada fila `valor_propio ≈ whatsapp + webchat` (tolerancia ±1 por redondeo).
+- **Valores negativos o no numéricos**: reportar filas con `None`, `"N/A"` o valores < 0.
+- **Duplicados de nombre a la misma profundidad bajo mismo padre**: reportar (indica problema de parseo de indentación).
+
+**Checks de agrupación:**
+- **Cobertura total**: Σ(agrupaciones de la sección) = total del área. Si hay nodos huérfanos no asignados, reportar la lista y el "leak" numérico.
+- **Sin doble conteo**: ningún nodo debe aparecer en dos agrupaciones distintas. Si una agrupación tipo `subárbol` solapa con otra tipo `nodos`, reportar.
+- **Valor propio incluido**: si una agrupación marca `nodo_propio`, verificar que existe ese nodo con ese nombre exacto.
+
+**Checks de tablas del Word:**
+- **Suma de filas = fila Total**: para cada tabla de distribución, Σ(valores de agrupaciones) = valor de fila "Total".
+- **Porcentajes suman ~100%**: en cada tabla de %, Σ(%) ∈ [99,5 ; 100,5].
+- **Porcentaje recalculado**: cada `%` mostrado = `valor / total × 100` redondeado a 1 decimal.
+- **Variación recalculada**: cada `variación` mostrada = `(nuevo - anterior) / anterior × 100` redondeado a 1 decimal.
+- **Total general = Σ secciones**: en la tabla 4 (distribución por secretarías), el total debe ser la suma exacta de los totales por sección reportados en cada Excel.
+
+**Checks de consistencia inter-tabla:**
+- **Totales cruzados**: el total del área en la tabla de distribución de la sección debe coincidir con el total en la tabla de comparación feb/mar de esa misma sección, y con el valor reportado en la tabla 4 (distribución por secretarías), y con el total del Excel correspondiente.
+- **Valores del mes anterior**: el valor del mes anterior en cada tabla de comparación debe coincidir con el valor publicado en el Word del mes anterior (si existe esa agrupación) — el script no debe "reinventar" valores del mes pasado, solo recalcular cuando una agrupación es nueva.
+- **Variación del total = consistencia**: la variación del total de cada sección debe ser consistente con la suma ponderada de sus agrupaciones.
+
+**Checks de narrativa:**
+- Por cada párrafo narrativo generado, extraer números y porcentajes que menciona y verificar que existan en la tabla correspondiente. Si menciona un valor que no está en la tabla, reportar (alucinación del LLM).
+
+**Salida de la auditoría:**
+
+Imprime un bloque `===== AUDITORÍA =====` con todos los checks y status `✓ PASS` o `⚠️ FAIL (detalle)`. Si hay fallos:
+
+```
+?? AUDIT: X de Y checks fallaron (listado arriba). ¿Continuar y guardar el Word igual, o abortar?
+```
+
+El usuario decide. Si aborta, no se escribe el archivo final; se guarda en `~/Documents/tina/<mes nuevo>/_borrador_auditoria_fallida.docx` para inspección.
+
+### 10. Guardar
 
 Output: `~/Documents/tina/<mes nuevo>/TINA_Informe_Metricas_<Mes>_<Año>.docx`
 
@@ -186,6 +226,7 @@ Al final imprime un resumen:
 - Gráficos regenerados
 - Agrupaciones agregadas / eliminadas (con preguntas y respuestas)
 - Narrativas reescritas
+- Resultado de auditoría (N checks ejecutados, M pasaron)
 
 ## Componentes
 
@@ -202,6 +243,7 @@ generar_informe.py
 ├── make_chart(categorias, vals_anterior, vals_nuevo) -> PNG
 ├── reemplazar_imagen(docx, rId, png)
 ├── generar_narrativa(tabla, narrativa_anterior) -> str (llama Claude API)
+├── auditar(arboles, agrupaciones, tablas, narrativas) -> lista de (check, status, detalle)
 ├── preguntar(texto) -> respuesta (stdin interactivo)
 └── main(mes_nuevo_arg)
 ```

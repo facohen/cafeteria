@@ -1,0 +1,245 @@
+# TINA — Workflow de generación mensual del informe
+
+Fecha: 2026-04-19
+Scope: script que genera el informe mensual de métricas de TINA partiendo del Word del mes anterior y los Excel del mes nuevo.
+
+## Problema
+
+Cada mes se produce un Word con métricas del chatbot TINA, agregadas por secretaría y por temas en forma de árbol (nodo padre con hijos). El proceso manual toma horas: hay que leer ~7 Excel, acumular valores padre+hijos, calcular variaciones respecto al mes anterior, actualizar 20 tablas, regenerar 8 gráficos y reescribir los párrafos narrativos.
+
+La estructura del árbol puede cambiar entre meses: aparecen nodos nuevos, desaparecen otros, algunas ramas están demasiado desagregadas para mostrarse individualmente y se agrupan bajo categorías como "Otros" o "Cobros y Haberes".
+
+## Solución
+
+Un script Python que se corre desde el chat. Recibe el nombre de carpeta del mes nuevo (ej. `"abril 2026"`), lee los Excel, toma el Word del mes anterior como plantilla, y produce el Word del mes nuevo con tablas, variaciones, gráficos y narrativas actualizadas.
+
+## Ubicación
+
+```
+~/Documents/tina/
+├── marzo 2026/
+│   ├── Métricas ANSES - Marzo 2026.xlsx
+│   ├── ... (otros Excel)
+│   └── TINA_Informe_Metricas_Marzo_2026.docx
+├── abril 2026/
+│   └── (Excel del mes; el Word se genera acá)
+└── workflow/
+    ├── generar_informe.py
+    ├── agrupaciones.json
+    ├── prompts/narrativa.txt
+    └── README.md
+```
+
+## Invocación
+
+```bash
+python ~/Documents/tina/workflow/generar_informe.py "abril 2026"
+```
+
+El argumento es el nombre exacto de la carpeta con los Excel del mes nuevo.
+
+## Flujo
+
+### 1. Descubrimiento
+
+- Mes nuevo = argumento de invocación. Carpeta = `~/Documents/tina/<arg>/`
+- Mes anterior = inferido sustrayendo 1 mes. Carpeta esperada con mismo patrón (`<mes> <año>`).
+- Si la carpeta del mes anterior no existe, abortar con mensaje claro indicando que se requiere un Word plantilla.
+- Lista archivos `.xlsx` del mes nuevo y los mapea a secciones por regex sobre el nombre (patrones: `ANSES`, `Educación`, `Trabajo`, `Niñez`, `INAES`, `Capital Humano`, `Línea 102`).
+
+### 2. Parseo de cada Excel
+
+Cada Excel tiene una o más hojas con una tabla en formato de cascada de indentación:
+
+- Columnas con texto en posiciones de indentación creciente representan la jerarquía del árbol.
+- Una columna "Cantidad de interacciones" (o similar: "Consultas") tiene el valor propio del nodo.
+- El script detecta automáticamente:
+  - Fila de encabezado (contiene "Cantidad de interacciones" o "Consultas")
+  - Columnas de indentación (las que están antes de la columna de valor)
+  - Columna de valor numérico
+- Ignora filas que no tienen ningún nivel con texto.
+- Construye un árbol: cada nodo = `{nombre, valor_propio, hijos, profundidad, seccion}`.
+- La sección "Contenidos por disparador" o "Contenido por disparador" (filas que están debajo del árbol principal como nodos de nivel 1 especiales) se marca con un flag `es_disparador = True`.
+
+Para cada nodo, calcula:
+- `valor_propio`: valor de su fila
+- `valor_acumulado`: valor_propio + suma recursiva de `valor_acumulado` de sus hijos
+
+### 3. Cargar agrupaciones
+
+El Word muestra categorías agregadas, no nodos individuales. Ejemplos:
+
+- **ANSES**: "Cobros y Haberes" agrupa el subárbol completo bajo "Cobros y haberes" (incluye Calendario, Recibos, Asignaciones, Trámites frecuentes, etc.). "Otros (disparadores)" agrupa los 8 nodos disparadores.
+- **Educación**: "Otros" agrupa nodos como Universidad, Pruebas internacionales, Soy extranjero, Estudiar exterior y los disparadores.
+- **Niñez**: "Otros" agrupa Línea 102, Operativos, Celiaquía, Grooming.
+
+Estas agrupaciones se guardan en `agrupaciones.json`:
+
+```json
+{
+  "ANSES": {
+    "Cobros y Haberes": {"subárbol": "Cobros y haberes"},
+    "Jubilación / Pensión": {"subárbol": "Jubilación/pensión"},
+    "ANSES - Menú": {"nodo_propio": "ANSES - Intro"},
+    "Otros (disparadores)": {"incluye_disparadores": true}
+  },
+  "Educación": {
+    "Becas/programas": {"subárbol": "Becas/programas"},
+    "Títulos": {"subárbol": "Títulos"},
+    "Vouchers Educativos": {"subárbol": "Vouchers Educativos"},
+    "Menú Educación": {"nodo_propio": "EDU - Menú"},
+    "ReNPE 2025": {"subárbol": "ReNPE 2025"},
+    "Otros": {"nodos": ["Universidad", "Pruebas internacionales", "Soy extranjero", "Estudiar exterior", "Plan Nac. Alfabetización"], "incluye_disparadores": true}
+  },
+  ...
+}
+```
+
+**Tipos de agrupación soportados:**
+- `subárbol`: nombre del nodo raíz; incluye nodo + todos sus descendientes (recursivo)
+- `nodo_propio`: nombre exacto del nodo; solo ese valor, sin hijos
+- `nodos`: lista de raíces de subárboles a sumar juntas
+- `incluye_disparadores`: si True, suma también los nodos marcados como disparadores
+
+**Primera ejecución**: el archivo `agrupaciones.json` se genera una sola vez haciendo reverse-engineering del Word de marzo 2026. Este paso lo hago manualmente como parte del setup inicial.
+
+### 4. Casamiento nodos ↔ agrupaciones del mes nuevo
+
+Al procesar el mes nuevo, para cada agrupación de cada sección:
+- Resolver qué nodos del árbol caen en esa agrupación
+- Sumar sus valores acumulados
+
+**Nodos huérfanos** (presentes en el Excel pero no cubiertos por ninguna agrupación):
+- Imprimir `?? Sección X — nodo huérfano: "Nombre del nodo" (valor acumulado = N). ¿A qué agrupación pertenece? [Opciones: A, B, Otros, omitir]`
+- Esperar respuesta por stdin
+- Al recibirla, actualizar `agrupaciones.json` para que el próximo mes no pregunte
+
+**Agrupaciones vacías** (la agrupación del mes anterior no tiene ningún nodo en el mes nuevo):
+- Imprimir `?? Sección X — agrupación "Y" sin datos este mes. ¿Mantener con 0 o eliminar?`
+- Esperar respuesta
+
+### 5. Comparación con mes anterior
+
+Parsea el Word del mes anterior para extraer las tablas de variación (feb/mar). De esas tablas obtiene los valores "mes anterior" por agrupación.
+
+Para cada agrupación del mes nuevo:
+- Si existía en el Word anterior → usar ese valor como "mes anterior" para la variación
+- Si no existía → marca la fila como `nueva` y en la columna variación pone `N/A`
+
+Para el total de cada sección:
+- "Mes anterior" = total del área tal como figura en el Word anterior
+- "Mes nuevo" = suma de todas las agrupaciones vigentes
+
+### 6. Actualización del Word
+
+**Base**: copia del Word del mes anterior al path de salida.
+
+**Tablas a actualizar** (índices según estructura actual):
+- Portada (tabla 0): texto del período
+- Métricas generales (tabla 1, 2, 3): interacciones totales, días, promedio, comparación
+- Distribución por secretarías (tabla 4, 5): % y variación por área
+- Cap. Humano Menú (tabla 6, 7)
+- Detalle por sección (tabla 8-19): por cada sección hay una tabla de distribución (% del área) y una de comparación (feb/mar → variación)
+
+**Algoritmo por tabla**:
+- Mantener el orden de filas del mes anterior para filas que siguen existiendo
+- Nuevas agrupaciones se agregan al final (antes de la fila "Total")
+- Agrupaciones que se confirmó omitir → eliminar fila
+- Porcentajes se recalculan sobre el total nuevo
+- Variaciones se recalculan
+
+**Títulos y encabezados**:
+- Buscar y reemplazar "Marzo 2026" → "Abril 2026"
+- Buscar y reemplazar "febrero" / "Febrero" por "marzo" / "Marzo" (solo en contextos de comparación)
+- Actualizar rango de fechas en portada
+
+### 7. Regeneración de gráficos
+
+Usa la función `make_chart()` que ya existe (paleta `#7B9EC8` / `#1B2E4B`, barras horizontales, fondo blanco, etiquetas con valores formateados, leyenda abajo-derecha).
+
+Un gráfico por cada tabla de comparación. Categorías = nombres de las agrupaciones de esa sección. Valores = mes anterior y mes nuevo.
+
+Los PNG nuevos reemplazan a los viejos en el docx manteniendo los mismos `rId` y nombres de archivo (igual que ya hicimos para marzo).
+
+Leyenda de los gráficos se actualiza: "Febrero 2026" → "Marzo 2026", etc.
+
+### 8. Regeneración de narrativas
+
+Identifica los párrafos narrativos en el Word por heurística: párrafos que están debajo de una tabla de comparación y contienen números con `%`.
+
+Por cada sección con narrativa:
+- Arma un prompt con:
+  - La tabla completa (agrupación | valor anterior | valor nuevo | variación%)
+  - El párrafo narrativo del mes anterior como ejemplo de estilo/longitud
+  - Instrucciones: idioma español, tono ejecutivo-técnico, 1-3 oraciones, mencionar el driver principal del cambio (mayor variación absoluta o mayor %), mencionar ítems que se estancaron o cayeron si son relevantes
+- Llama a Claude API con modelo `claude-sonnet-4-6`
+- Reemplaza el párrafo manteniendo el estilo de formato (negrita si tenía, etc.)
+
+Si no hay API key configurada (`ANTHROPIC_API_KEY` en env), imprime `?? Falta ANTHROPIC_API_KEY — dejar párrafos del mes anterior sin cambiar? [s/n]`.
+
+### 9. Guardar
+
+Output: `~/Documents/tina/<mes nuevo>/TINA_Informe_Metricas_<Mes>_<Año>.docx`
+
+Al final imprime un resumen:
+- Tablas actualizadas
+- Gráficos regenerados
+- Agrupaciones agregadas / eliminadas (con preguntas y respuestas)
+- Narrativas reescritas
+
+## Componentes
+
+```
+generar_informe.py
+├── descubrir_archivos(mes_nuevo_arg) -> (mes_nuevo_dir, mes_anterior_dir, excels, word_anterior)
+├── parsear_excel(path) -> Arbol
+├── cargar_agrupaciones() -> dict
+├── guardar_agrupaciones(dict)
+├── aplicar_agrupaciones(arbol, agrupaciones_seccion, preguntar_fn) -> dict[str -> valor]
+├── parsear_valores_word_anterior(word_path) -> dict[seccion][agrupacion] -> valor
+├── construir_tablas(valores_nuevo, valores_anterior) -> lista de dataclass Tabla
+├── actualizar_word(word_base, tablas, titulos) -> docx
+├── make_chart(categorias, vals_anterior, vals_nuevo) -> PNG
+├── reemplazar_imagen(docx, rId, png)
+├── generar_narrativa(tabla, narrativa_anterior) -> str (llama Claude API)
+├── preguntar(texto) -> respuesta (stdin interactivo)
+└── main(mes_nuevo_arg)
+```
+
+## Interacción con el usuario
+
+Cuando el script necesita decisión humana, imprime una línea empezando con `?? ` y lee stdin.
+
+Claude (que corre el script desde el chat) transcribe la pregunta al usuario, obtiene la respuesta, y se la pasa al stdin del proceso.
+
+Tipos de preguntas esperados:
+- Nodo huérfano (agrupación destino)
+- Agrupación vacía (mantener con 0 / eliminar)
+- Falta API key (continuar sin narrativas / abortar)
+- Excel con estructura inesperada (omitir sección / abortar)
+
+## Errores y casos límite
+
+- **Mes anterior inexistente**: aborta con mensaje pidiendo plantilla manual.
+- **Excel sin hoja reconocible**: reporta nombre de archivo y aborta.
+- **Nombre de sección no reconocido**: pregunta al usuario con qué sección mapear (o omitir).
+- **Agrupación de `agrupaciones.json` referencia un nodo inexistente**: omite silenciosamente (ese subárbol desapareció); registra en el resumen final.
+- **Valor total del área no cierra** (suma de agrupaciones ≠ total Excel): imprime warning con la diferencia y un detalle de qué quedó fuera, y pregunta si continuar.
+
+## Formato de números
+
+- Enteros con separador de miles `.` (ej. `350.074`)
+- Porcentajes con coma decimal y un decimal (ej. `56,2%`)
+- Variaciones positivas con `+` (ej. `+150,3%`)
+- Variaciones negativas con `-` (ej. `-1,1%`)
+
+## Testing / validación
+
+- Primera ejecución del script en "abril 2026" con los datos reales → inspección visual del output
+- Contra-prueba: correr el script apuntando a "marzo 2026" usando "febrero 2026" como anterior → debería reproducir el Word de marzo (salvo mejoras de estilo)
+
+## Fuera de alcance
+
+- Detectar anomalías en los datos (valores 0, caídas drásticas) — solo se reportan si la narrativa las menciona
+- UI gráfica: todo es CLI
+- Generar PDF: solo Word

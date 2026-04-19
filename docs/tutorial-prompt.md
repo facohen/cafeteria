@@ -17,3 +17,11 @@ La interfaz tiene un sidebar oscuro con el nombre CafeCito y la navegación entr
 ## Datos iniciales
 
 La app arranca con cinco categorías — Espresso, Frappés, Pasteles, Snacks y Especiales — y ocho productos precargados que representan un menú real de cafetería. El Sandwich Club arranca como no disponible. Todo esto debe estar cargado automáticamente sin intervención del usuario.
+
+## Lo que no cambia
+
+La interfaz es completamente en español, incluyendo todos los labels, botones y mensajes. La base de datos es embebida y no requiere instalación externa ni servidor separado. La app no tiene autenticación. El stack tecnológico se elige en brainstorming antes de construir.
+
+## Cómo saber que está terminada
+
+La app corre localmente, muestra los productos y categorías precargados al abrir por primera vez, y permite crear, editar y eliminar tanto productos como categorías sin errores. El diseño refleja la estética descrita y toda la interfaz está en español.

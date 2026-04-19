@@ -8,11 +8,10 @@ CafeCito — internal catalog management app for an artisanal café. No authenti
 
 ## Running the app
 
-**Backend** (port 8000):
+**Backend** (port 8000, run from repo root):
 ```bash
-cd backend
-source .venv/bin/activate
-uvicorn main:app --reload --port 8000
+source backend/.venv/bin/activate
+uvicorn backend.main:app --reload --port 8000
 ```
 
 **Frontend** (port 5173):
